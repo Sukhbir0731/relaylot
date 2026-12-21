@@ -50,6 +50,34 @@ builder.Services.AddDbContext<AuctionDbContext>(options =>
 
 var app = builder.Build();
 
+if (app.Configuration.GetValue<bool>("DemoSeed:Enabled"))
+{
+    if (!app.Environment.IsDevelopment())
+    {
+        throw new InvalidOperationException(
+            "Demo seeding is only available in development.");
+    }
+
+    var password = app.Configuration["DemoSeed:Password"];
+
+    if (string.IsNullOrWhiteSpace(password) || password.Length < 12)
+    {
+        throw new InvalidOperationException(
+            "Configure a demo password with at least 12 characters.");
+    }
+
+    await using var scope = app.Services.CreateAsyncScope();
+
+    var db = scope.ServiceProvider
+        .GetRequiredService<AuctionDbContext>();
+
+    await DemoDataSeeder.SeedAsync(db, password);
+
+    app.Logger.LogInformation("Demo data seeding completed.");
+
+    return;
+}
+
 // Temporary template service.
 app.MapGrpcService<GreeterService>();
 
