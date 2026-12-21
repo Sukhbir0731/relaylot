@@ -1,14 +1,62 @@
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+
+using Npgsql;
+
 using RelayLot.Engine.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
 builder.Services.AddGrpc();
+
+// Build PostgreSQL connection settings.
+var database = builder.Configuration.GetSection("Database");
+
+var postgresConnectionString = new NpgsqlConnectionStringBuilder
+{
+    Host = database["Host"],
+    Port = database.GetValue<int>("Port"),
+    Database = database["Name"],
+    Username = database["Username"],
+    Password = database["Password"]
+        ?? throw new InvalidOperationException(
+            "Database password is not configured."),
+    Timeout = 5,
+    CommandTimeout = 5
+}.ConnectionString;
+
+var redisConnectionString =
+    builder.Configuration.GetConnectionString("Redis")
+    ?? throw new InvalidOperationException(
+        "Redis connection is not configured.");
+
+// Register infrastructure health checks.
+builder.Services.AddHealthChecks()
+    .AddNpgSql(
+        postgresConnectionString,
+        name: "postgres",
+        failureStatus: HealthStatus.Unhealthy,
+        timeout: TimeSpan.FromSeconds(5))
+    .AddRedis(
+        redisConnectionString,
+        name: "redis",
+        failureStatus: HealthStatus.Degraded,
+        timeout: TimeSpan.FromSeconds(5));
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+// Temporary template service.
 app.MapGrpcService<GreeterService>();
-app.MapGet("/", () => "Communication with gRPC endpoints must be made through a gRPC client. To learn how to create a client, visit: https://go.microsoft.com/fwlink/?linkid=2086909");
+
+app.MapGet("/", () => "RelayLot Auction Engine");
+
+// Liveness: verifies that the application responds.
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = _ => false
+});
+
+// Readiness: verifies infrastructure dependencies.
+app.MapHealthChecks("/health/ready");
 
 app.Run();
