@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.EntityFrameworkCore;
+using RelayLot.Engine.Infrastructure.Persistence;
 
 using Npgsql;
 
@@ -42,6 +44,9 @@ builder.Services.AddHealthChecks()
         name: "redis",
         failureStatus: HealthStatus.Degraded,
         timeout: TimeSpan.FromSeconds(5));
+
+builder.Services.AddDbContext<AuctionDbContext>(options =>
+    options.UseNpgsql(postgresConnectionString));
 
 var app = builder.Build();
 
