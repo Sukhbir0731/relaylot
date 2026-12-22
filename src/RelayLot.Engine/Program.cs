@@ -3,6 +3,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using RelayLot.Engine.Infrastructure.Persistence;
 using RelayLot.Engine.Application;
+using RelayLot.Engine.Workers;
 
 using Npgsql;
 
@@ -51,6 +52,8 @@ builder.Services.AddDbContext<AuctionDbContext>(options =>
 
 builder.Services.AddScoped<AuctionQueries>();
 builder.Services.AddScoped<BidProcessor>();
+builder.Services.AddScoped<AuctionLifecycle>();
+builder.Services.AddHostedService<AuctionLifecycleWorker>();
 
 var app = builder.Build();
 
