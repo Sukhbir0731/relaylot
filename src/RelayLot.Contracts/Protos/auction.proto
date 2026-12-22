@@ -1,0 +1,140 @@
+syntax = "proto3";
+
+option csharp_namespace = "RelayLot.Contracts.V1";
+
+package relaylot.auction.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service AuctionService {
+    rpc ListAuctions (ListAuctionsRequest)
+        returns (ListAuctionsResponse);
+
+    rpc GetAuction (GetAuctionRequest)
+        returns (AuctionSnapshot);
+
+    rpc CreateAuction (CreateAuctionRequest)
+        returns (AuctionSnapshot);
+
+    rpc PlaceBid (PlaceBidRequest)
+        returns (PlaceBidResponse);
+
+    rpc GetBidHistory (GetBidHistoryRequest)
+        returns (GetBidHistoryResponse);
+
+    rpc CancelAuction (CancelAuctionRequest)
+        returns (AuctionSnapshot);
+}
+
+enum AuctionState {
+    AUCTION_STATE_UNSPECIFIED = 0;
+    AUCTION_STATE_SCHEDULED = 1;
+    AUCTION_STATE_OPEN = 2;
+    AUCTION_STATE_CLOSED = 3;
+    AUCTION_STATE_CANCELLED = 4;
+}
+
+enum BidOutcome {
+    BID_OUTCOME_UNSPECIFIED = 0;
+    BID_OUTCOME_ACCEPTED = 1;
+    BID_OUTCOME_AUCTION_NOT_OPEN = 2;
+    BID_OUTCOME_AUCTION_ENDED = 3;
+    BID_OUTCOME_INVALID_AMOUNT = 4;
+    BID_OUTCOME_BELOW_MINIMUM_BID = 5;
+    BID_OUTCOME_REQUEST_CONFLICT = 6;
+}
+
+message AuctionSnapshot {
+    string auction_id = 1;
+    string item_id = 2;
+    string title = 3;
+    string description = 4;
+    string category = 5;
+    string condition = 6;
+
+    int64 starting_price_cents = 7;
+    int64 current_price_cents = 8;
+    int64 minimum_increment_cents = 9;
+    int64 minimum_next_bid_cents = 10;
+
+    AuctionState status = 11;
+
+    google.protobuf.Timestamp starts_at = 12;
+    google.protobuf.Timestamp ends_at = 13;
+
+    optional string highest_bidder_id = 14;
+    optional string winner_id = 15;
+
+    int64 version = 16;
+}
+
+message ListAuctionsRequest {
+    optional AuctionState status = 1;
+    int32 page_size = 2;
+    int32 offset = 3;
+}
+
+message ListAuctionsResponse {
+    repeated AuctionSnapshot auctions = 1;
+    bool has_more = 2;
+}
+
+message GetAuctionRequest {
+    string auction_id = 1;
+}
+
+message CreateAuctionRequest {
+    string title = 1;
+    string description = 2;
+    string category = 3;
+    string condition = 4;
+
+    int64 starting_price_cents = 5;
+    int64 minimum_increment_cents = 6;
+
+    google.protobuf.Timestamp starts_at = 7;
+    google.protobuf.Timestamp ends_at = 8;
+}
+
+message PlaceBidRequest {
+    string auction_id = 1;
+    int64 amount_cents = 2;
+
+    // Clients reuse this ID when retrying the same bid.
+    string request_id = 3;
+}
+
+message PlaceBidResponse {
+    BidOutcome outcome = 1;
+    AuctionSnapshot auction = 2;
+    BidRecord accepted_bid = 3;
+    bool replayed = 4;
+    string message = 5;
+}
+
+message BidRecord {
+    string bid_id = 1;
+    string auction_id = 2;
+    string bidder_id = 3;
+    string bidder_display_name = 4;
+
+    int64 amount_cents = 5;
+    int64 auction_version = 6;
+
+    google.protobuf.Timestamp created_at = 7;
+}
+
+message GetBidHistoryRequest {
+    string auction_id = 1;
+    int32 page_size = 2;
+    int32 offset = 3;
+}
+
+message GetBidHistoryResponse {
+    repeated BidRecord bids = 1;
+    bool has_more = 2;
+}
+
+message CancelAuctionRequest {
+    string auction_id = 1;
+}

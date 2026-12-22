@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using RelayLot.Engine.Infrastructure.Persistence;
+using RelayLot.Engine.Application;
 
 using Npgsql;
 
@@ -48,6 +49,8 @@ builder.Services.AddHealthChecks()
 builder.Services.AddDbContext<AuctionDbContext>(options =>
     options.UseNpgsql(postgresConnectionString));
 
+builder.Services.AddScoped<AuctionQueries>();
+
 var app = builder.Build();
 
 if (app.Configuration.GetValue<bool>("DemoSeed:Enabled"))
@@ -80,6 +83,7 @@ if (app.Configuration.GetValue<bool>("DemoSeed:Enabled"))
 
 // Temporary template service.
 app.MapGrpcService<GreeterService>();
+app.MapGrpcService<AuctionGrpcService>();
 
 app.MapGet("/", () => "RelayLot Auction Engine");
 
