@@ -50,6 +50,7 @@ builder.Services.AddDbContext<AuctionDbContext>(options =>
     options.UseNpgsql(postgresConnectionString));
 
 builder.Services.AddScoped<AuctionQueries>();
+builder.Services.AddScoped<BidProcessor>();
 
 var app = builder.Build();
 
