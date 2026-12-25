@@ -10,6 +10,8 @@ using Microsoft.IdentityModel.Tokens;
 using RelayLot.Domain.Enums;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
+using StackExchange.Redis;
+using RelayLot.Engine.Infrastructure.Messaging;
 
 using Npgsql;
 
@@ -107,6 +109,27 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
+{
+    var connectionString =
+        builder.Configuration.GetConnectionString("Redis")
+        ?? throw new InvalidOperationException(
+            "Redis connection string is missing.");
+
+    var options = ConfigurationOptions.Parse(
+        connectionString);
+
+    options.AbortOnConnectFail = false;
+    options.ConnectTimeout = 5000;
+    options.ConnectRetry = 2;
+    options.SyncTimeout = 5000;
+    options.AsyncTimeout = 5000;
+
+    return ConnectionMultiplexer.Connect(options);
+});
+
+builder.Services.AddSingleton<RedisAuctionUpdateBus>();
+
 var app = builder.Build();
 
 app.UseRouting();
@@ -145,6 +168,7 @@ if (app.Configuration.GetValue<bool>("DemoSeed:Enabled"))
 // Temporary template service.
 app.MapGrpcService<GreeterService>();
 app.MapGrpcService<AuctionGrpcService>();
+app.MapGrpcService<AuctionUpdatesGrpcService>();
 app.MapGrpcService<AuthGrpcService>()
     .RequireRateLimiting("LoginRateLimit");
 

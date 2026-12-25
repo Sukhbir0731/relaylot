@@ -7,13 +7,15 @@ using RelayLot.Engine.Application;
 using Microsoft.AspNetCore.Authorization;
 
 using Google.Protobuf.WellKnownTypes;
+using RelayLot.Engine.Infrastructure.Messaging;
 
 namespace RelayLot.Engine.Services;
 
 public sealed class AuctionGrpcService(
     AuctionQueries queries,
     BidProcessor bidProcessor,
-    AuctionAdministration administration)
+    AuctionAdministration administration,
+    RedisAuctionUpdateBus updateBus)
     : AuctionService.AuctionServiceBase
 {
     private const int DefaultPageSize = 20;
@@ -128,8 +130,12 @@ public sealed class AuctionGrpcService(
         try
         {
             var details = await administration.CreateAsync(
-                command,
-                context.CancellationToken);
+     command,
+     context.CancellationToken);
+
+            await updateBus.PublishAsync(
+                details.Auction.Id,
+                details.Auction.Version);
 
             return AuctionGrpcMapper.ToSnapshot(details);
         }
@@ -177,6 +183,13 @@ public sealed class AuctionGrpcService(
             requestId,
             request.AmountCents,
             context.CancellationToken);
+
+        if (result.StateChanged && result.Auction is not null)
+        {
+            await updateBus.PublishAsync(
+                result.Auction.Auction.Id,
+                result.Auction.Auction.Version);
+        }
 
         if (result.Status == BidProcessingStatus.AuctionNotFound)
         {
@@ -267,6 +280,14 @@ public sealed class AuctionGrpcService(
         var result = await administration.CancelAsync(
             auctionId,
             context.CancellationToken);
+
+        if (result.Status == AuctionCancellationStatus.Cancelled &&
+    result.Auction is not null)
+        {
+            await updateBus.PublishAsync(
+                result.Auction.Auction.Id,
+                result.Auction.Auction.Version);
+        }
 
         return result.Status switch
         {

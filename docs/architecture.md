@@ -69,3 +69,34 @@ Docker Compose will be used to configure and run all the containers together.
 ## Current Status
 
 This is the proposed architecture for the application. It may be updated based on findings during development and testing.
+
+## Distributed Auction Synchronization
+
+PostgreSQL is the authoritative source of auction state.
+Redis Pub/Sub distributes notifications between engine instances
+after auction transactions have committed.
+
+The notification contains the auction ID and its current version.
+Clients receive notifications through a gRPC server-streaming
+endpoint and retrieve the current auction state through the
+existing query endpoints.
+
+### Consistency and Failure Handling
+
+- Auction writes are protected by PostgreSQL transactions and row locks.
+- Redis is used for notification delivery, not authoritative storage.
+- Duplicate or out-of-order notifications can be identified using
+  auction versions.
+- Every streaming connection requests an initial synchronization.
+- Periodic resynchronization is requested every 15 seconds.
+- Subscriber queues are bounded to prevent unbounded buffering.
+- Redis publishing failures are logged without rolling back
+  committed auction transactions.
+
+### Trade-offs
+
+Redis Pub/Sub does not provide durable event replay. RelayLot
+recovers missed notifications by reloading authoritative state.
+
+A transactional outbox or Redis Streams could be introduced if
+future requirements demand guaranteed event delivery.

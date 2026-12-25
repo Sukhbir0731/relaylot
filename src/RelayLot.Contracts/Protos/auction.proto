@@ -138,3 +138,19 @@ message GetBidHistoryResponse {
 message CancelAuctionRequest {
     string auction_id = 1;
 }
+
+service AuctionUpdatesService {
+    rpc Watch(WatchAuctionUpdatesRequest)
+        returns (stream AuctionUpdate);
+}
+
+message WatchAuctionUpdatesRequest {
+}
+
+message AuctionUpdate {
+    string auction_id = 1;
+    int64 version = 2;
+
+    // Clients reload authoritative state when this is set.
+    bool resync_required = 3;
+}

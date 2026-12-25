@@ -1,10 +1,11 @@
 using RelayLot.Engine.Application;
-
+using RelayLot.Engine.Infrastructure.Messaging;
 namespace RelayLot.Engine.Workers;
 
 public sealed class AuctionLifecycleWorker(
     IServiceScopeFactory scopeFactory,
-    ILogger<AuctionLifecycleWorker> logger)
+    ILogger<AuctionLifecycleWorker> logger,
+    RedisAuctionUpdateBus updateBus)
     : BackgroundService
 {
     private static readonly TimeSpan ProcessingInterval =
@@ -39,6 +40,9 @@ public sealed class AuctionLifecycleWorker(
                             change.AuctionId,
                             change.Status,
                             change.Version);
+                        await updateBus.PublishAsync(
+change.AuctionId,
+change.Version);
                     }
                 }
                 catch (Exception ex)
