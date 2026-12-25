@@ -59,6 +59,7 @@ builder.Services.AddDbContext<AuctionDbContext>(options =>
 builder.Services.AddScoped<AuctionQueries>();
 builder.Services.AddScoped<BidProcessor>();
 builder.Services.AddScoped<AuctionLifecycle>();
+builder.Services.AddScoped<AuctionAdministration>();
 builder.Services.AddHostedService<AuctionLifecycleWorker>();
 builder.Services.AddScoped<CredentialAuthenticator>();
 
