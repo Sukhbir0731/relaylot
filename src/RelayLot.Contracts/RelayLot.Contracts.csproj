@@ -15,8 +15,11 @@
     </PackageReference>
   </ItemGroup>
 
-  <ItemGroup>
-    <Protobuf Include="Protos/auction.proto" GrpcServices="Both" />
-  </ItemGroup>
+<ItemGroup>
+  <Protobuf Include="Protos/auction.proto"
+            GrpcServices="Both" />
+  <Protobuf Include="Protos/auth.proto"
+            GrpcServices="Both" />
+</ItemGroup>
 
 </Project>

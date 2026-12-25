@@ -54,3 +54,28 @@ two human bidder accounts, and ten simulated bidder accounts.
 
 Existing demo records are preserved when the seeder is rerun.
 Demo credentials are not stored in the repository.
+
+## Authentication
+
+RelayLot uses JWT-based authentication with bidder and administrator
+roles. User credentials are verified against password hashes stored
+in PostgreSQL.
+
+### Local Configuration
+
+Generate a signing key and store it using .NET User Secrets.
+From the repository root, using Git Bash:
+
+```bash
+jwt_key="$(openssl rand -base64 32)"
+dotnet user-secrets set "Jwt:SigningKey" "$jwt_key" --project src/RelayLot.Engine
+unset jwt_key
+```
+
+All engine instances must use the same signing key to validate
+tokens consistently.
+
+Access tokens expire after 30 minutes. The login endpoint requires
+HTTPS and applies per-instance, IP-based rate limiting.
+
+Signing keys and passwords must not be committed to the repository.

@@ -4,6 +4,12 @@ using Microsoft.EntityFrameworkCore;
 using RelayLot.Engine.Infrastructure.Persistence;
 using RelayLot.Engine.Application;
 using RelayLot.Engine.Workers;
+using RelayLot.Engine.Application.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using RelayLot.Domain.Enums;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 
 using Npgsql;
 
@@ -54,8 +60,58 @@ builder.Services.AddScoped<AuctionQueries>();
 builder.Services.AddScoped<BidProcessor>();
 builder.Services.AddScoped<AuctionLifecycle>();
 builder.Services.AddHostedService<AuctionLifecycleWorker>();
+builder.Services.AddScoped<CredentialAuthenticator>();
+
+var jwtSettings = JwtSettings.Load(builder.Configuration);
+
+builder.Services.AddSingleton(jwtSettings);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<JwtTokenGenerator>();
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters =
+            jwtSettings.CreateValidationParameters();
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("BidderOnly", policy =>
+        policy.RequireRole(nameof(UserRole.Bidder)));
+
+    options.AddPolicy("AdministratorOnly", policy =>
+        policy.RequireRole(nameof(UserRole.Administrator)));
+});
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode =
+        StatusCodes.Status429TooManyRequests;
+
+    options.AddPolicy("LoginRateLimit", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey:
+                httpContext.Connection.RemoteIpAddress?.ToString()
+                ?? "unknown",
+
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+});
 
 var app = builder.Build();
+
+app.UseRouting();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 
 if (app.Configuration.GetValue<bool>("DemoSeed:Enabled"))
 {
@@ -88,6 +144,8 @@ if (app.Configuration.GetValue<bool>("DemoSeed:Enabled"))
 // Temporary template service.
 app.MapGrpcService<GreeterService>();
 app.MapGrpcService<AuctionGrpcService>();
+app.MapGrpcService<AuthGrpcService>()
+    .RequireRateLimiting("LoginRateLimit");
 
 app.MapGet("/", () => "RelayLot Auction Engine");
 
