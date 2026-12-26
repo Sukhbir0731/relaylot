@@ -1,59 +1,198 @@
 ﻿@page "/"
+@inherits LiveAuctionPage
+@inject AuctionApi Api
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Equipment auctions | RelayLot</PageTitle>
 
-<MudText Typo="Typo.h3" GutterBottom="true">Hello, world!</MudText>
-<MudText Class="mb-8">Welcome to your new app, powered by MudBlazor and the .NET 10 Template!</MudText>
+<div class="page-heading">
+    <div>
+        <MudText Typo="Typo.h3">
+            Equipment auctions
+        </MudText>
 
-<MudAlert Severity="Severity.Normal" ContentAlignment="HorizontalAlignment.Start">
-    You can find documentation and examples on our website here:
-    <MudLink Href="https://mudblazor.com" Target="_blank" Typo="Typo.body2" Color="Color.Primary">
-        <b>www.mudblazor.com</b>
-    </MudLink>
-</MudAlert>
+        <MudText Typo="Typo.body1" Color="Color.Secondary" Class="mt-2">
+            Browse laboratory and industrial equipment.
+        </MudText>
+    </div>
 
-<br />
-<MudText Typo="Typo.h5" GutterBottom="true">Interactivity in this Template</MudText>
-<br />
-<MudText Typo="Typo.body2">
-    When you opt for the "Global" Interactivity Location, <br />
-    the render modes are defined in App.razor and consequently apply to all child components.<br />
-    In this case, providers are globally set in the MainLayout.<br />
-    <br />
-    On the other hand, if you choose the "Per page/component" Interactivity Location,<br />
-    it is necessary to include the <br />
-    <br />
-    &lt;MudPopoverProvider /&gt; <br />
-    &lt;MudDialogProvider /&gt; <br />
-    &lt;MudSnackbarProvider /&gt; <br />
-    <br />
-    components on every interactive page.<br />
-    <br />
-    If a render mode is not specified for a page, it defaults to Server-Side Rendering (SSR),<br />
-    similar to this page. While MudBlazor allows pages to be rendered in SSR,<br />
-    please note that interactive features, such as buttons and dropdown menus, will not be functional.
-</MudText>
+    <MudChip T="string" Icon="@Icons.Material.Filled.Sensors" Color="@(IsLive ? Color.Success : Color.Warning)">
+        @(IsLive ? "Live updates" : "Polling")
+    </MudChip>
+</div>
 
-<br />
-<MudText Typo="Typo.h5" GutterBottom="true">What's New in Blazor with the Release of .NET 10</MudText>
-<br />
+<MudPaper Elevation="0" Class="filter-panel">
+    <div class="auction-filters">
 
-<MudText Typo="Typo.h6" GutterBottom="true">Prerendering</MudText>
-<MudText Typo="Typo.body2" GutterBottom="true">
-    If you're exploring the features of .NET 10 Blazor,<br /> you might be pleasantly surprised to learn that each page is prerendered on the server,<br /> regardless of the selected render mode.<br /><br />
-    This means that you'll need to inject all necessary services on the server,<br /> even when opting for the wasm (WebAssembly) render mode.<br /><br />
-    This prerendering functionality is crucial to ensuring that WebAssembly mode feels fast and responsive,<br /> especially when it comes to initial page load times.<br /><br />
-    For more information on how to detect prerendering and leverage the RenderContext, you can refer to the following link:
-    <MudLink Href="https://github.com/dotnet/aspnetcore/issues/51468#issuecomment-1783568121" Target="_blank" Typo="Typo.body2" Color="Color.Primary">
-        More details
-    </MudLink>
-</MudText>
+        @foreach (var filter in Filters)
+        {
+            <MudButton Variant="@(_filter == filter.Value
+                       ? Variant.Filled
+                       : Variant.Text)" Color="Color.Primary" OnClick="@(() => ApplyFilterAsync(filter.Value))">
 
-<br />
-<MudText Typo="Typo.h6" GutterBottom="true">InteractiveAuto</MudText>
-<MudText Typo="Typo.body2">
-    A discussion on how to achieve this can be found here:
-    <MudLink Href="https://github.com/dotnet/aspnetcore/issues/51468#issue-1950424116" Target="_blank" Typo="Typo.body2" Color="Color.Primary">
-        More details
-    </MudLink>
-</MudText>
+                @filter.Label
+            </MudButton>
+        }
+
+    </div>
+
+    <MudIconButton Icon="@Icons.Material.Filled.Refresh" Color="Color.Primary" OnClick="ManualRefreshAsync"
+                   aria-label="Refresh auctions" />
+</MudPaper>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-4">
+        @_error
+    </MudAlert>
+}
+
+@if (_loading && _auctions.Count == 0)
+{
+    <div class="loading-state">
+        <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+        <MudText>Loading auctions...</MudText>
+    </div>
+}
+else if (_auctions.Count == 0 && _error is null)
+{
+    <MudPaper Elevation="0" Class="empty-state">
+        <MudIcon Icon="@Icons.Material.Filled.Inventory2" Size="Size.Large" Color="Color.Secondary" />
+
+        <MudText Typo="Typo.h6">
+            No auctions found
+        </MudText>
+
+        <MudText Color="Color.Secondary">
+            Try selecting a different auction status.
+        </MudText>
+    </MudPaper>
+}
+else
+{
+    <div class="results-caption">
+        @_auctions.Count auctions on this page
+    </div>
+
+    <MudGrid Spacing="3">
+
+        @foreach (var auction in _auctions)
+        {
+            <MudItem xs="12" sm="6" lg="4" @key="auction.AuctionId">
+
+                <AuctionCard Auction="@auction" />
+
+            </MudItem>
+        }
+
+    </MudGrid>
+}
+
+<div class="pagination-bar">
+    <MudButton Variant="Variant.Outlined" Disabled="@(_offset == 0 || _loading)" OnClick="@(() => ChangePageAsync(-1))">
+        Previous
+    </MudButton>
+
+    <MudText Typo="Typo.body2">
+        Page @(_offset / PageSize + 1)
+    </MudText>
+
+    <MudButton Variant="Variant.Outlined" Disabled="@(!_hasMore || _loading)" OnClick="@(() => ChangePageAsync(1))">
+        Next
+    </MudButton>
+</div>
+
+@code {
+    private const int PageSize = 12;
+
+    private static readonly (
+        string Label,
+        AuctionState? Value)[] Filters =
+    [
+        ("All auctions", null),
+        ("Open", AuctionState.Open),
+        ("Scheduled", AuctionState.Scheduled),
+        ("Closed", AuctionState.Closed),
+        ("Cancelled", AuctionState.Cancelled)
+    ];
+
+    private IReadOnlyList<AuctionSnapshot> _auctions = [];
+
+    private AuctionState? _filter;
+    private int _offset;
+    private bool _hasMore;
+    private bool _loading = true;
+    private string? _error;
+    private long _loadGeneration;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+    }
+
+    protected override async Task RefreshAsync()
+    {
+        var generation = ++_loadGeneration;
+
+        try
+        {
+            var response = await Api.ListAsync(
+                _filter,
+                _offset,
+                PageSize,
+                PageToken);
+
+            // Don't apply a response from an older filter or page.
+            if (IsDisposed || generation != _loadGeneration)
+            {
+                return;
+            }
+
+            _auctions = response.Auctions.ToArray();
+            _hasMore = response.HasMore;
+            _error = null;
+        }
+        catch (RpcException)
+        {
+            if (!IsDisposed && generation == _loadGeneration)
+            {
+                _error = "Unable to refresh auctions. Retrying shortly.";
+            }
+        }
+        catch (OperationCanceledException) when (IsDisposed)
+        {
+        }
+        finally
+        {
+            if (generation == _loadGeneration)
+            {
+                _loading = false;
+            }
+        }
+    }
+
+    private async Task ApplyFilterAsync(AuctionState? status)
+    {
+        _filter = status;
+        _offset = 0;
+        _loading = true;
+
+        await RefreshAsync();
+    }
+
+    private async Task ChangePageAsync(int direction)
+    {
+        _offset = Math.Max(
+            0, _offset + direction * PageSize);
+
+        _loading = true;
+
+        await RefreshAsync();
+    }
+
+    private async Task ManualRefreshAsync()
+    {
+        _loading = true;
+
+        await RefreshAsync();
+    }
+}

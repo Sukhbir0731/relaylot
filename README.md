@@ -79,3 +79,30 @@ Access tokens expire after 30 minutes. The login endpoint requires
 HTTPS and applies per-instance, IP-based rate limiting.
 
 Signing keys and passwords must not be committed to the repository.
+
+## Web Application
+
+RelayLot.Web is an Interactive Server Blazor application built
+with MudBlazor. It communicates with the auction engine using
+generated gRPC clients.
+
+Configure the engine address in the web project's appsettings.json
+or through the Engine\_\_Address environment variable.
+
+Start the application after starting PostgreSQL, Redis and the
+auction engine:
+
+```bash
+dotnet run --project src/RelayLot.Web --launch-profile https
+```
+
+The web application supports anonymous auction browsing,
+authenticated user sessions, auction details and live bid history.
+
+Live auction notifications are coalesced to reduce unnecessary
+requests. Clients retrieve authoritative state from PostgreSQL
+through gRPC, with periodic synchronization and polling fallback
+when live updates are unavailable.
+
+Authentication tokens are held in server-side circuit memory.
+A full browser reload requires the user to sign in again.

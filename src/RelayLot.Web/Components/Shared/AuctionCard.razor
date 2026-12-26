@@ -1,0 +1,67 @@
+<MudCard Elevation="0" Class="auction-card">
+
+    <MudCardContent>
+        <div class="auction-card-top">
+            <div class="equipment-icon">
+                <MudIcon Icon="@Icons.Material.Filled.Inventory2" Size="Size.Large" Color="Color.Primary" />
+            </div>
+
+            <MudChip T="string" Size="Size.Small" Color="@AuctionPresentation.StatusColor(Auction.Status)">
+                @AuctionPresentation.StatusLabel(Auction.Status)
+            </MudChip>
+        </div>
+
+        <MudText Typo="Typo.h6" Class="auction-title">
+            @Auction.Title
+        </MudText>
+
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            @Auction.Category · @Auction.Condition
+        </MudText>
+
+        <div class="auction-description">
+            @Auction.Description
+        </div>
+
+        <MudDivider Class="my-4" />
+
+        <MudText Typo="Typo.caption" Color="Color.Secondary">
+            Current price
+        </MudText>
+
+        <MudText Typo="Typo.h4" Color="Color.Primary" Class="auction-price">
+            @AuctionPresentation.Price(Auction.CurrentPriceCents)
+        </MudText>
+
+        @if (Auction.Status is AuctionState.Open
+            or AuctionState.Scheduled)
+        {
+            <MudText Typo="Typo.body2" Class="mt-2">
+                Next bid:
+                @AuctionPresentation.Price(Auction.MinimumNextBidCents)
+            </MudText>
+
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-3">
+
+                @(Auction.Status == AuctionState.Scheduled
+                    ? $"Opens {AuctionPresentation.DateUtc(Auction.StartsAt)}"
+                    : $"Ends {AuctionPresentation.DateUtc(Auction.EndsAt)}")
+
+            </MudText>
+        }
+    </MudCardContent>
+
+    <MudCardActions>
+        <MudButton Href="@($"/auctions/{Auction.AuctionId}")" Variant="Variant.Filled" Color="Color.Primary"
+                   FullWidth="true">
+            View auction
+        </MudButton>
+    </MudCardActions>
+
+</MudCard>
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public AuctionSnapshot Auction { get; set; } = default!;
+}

@@ -1,0 +1,109 @@
+@page "/login"
+
+@using System.ComponentModel.DataAnnotations
+
+@inject AuctionApi Api
+@inject UserSession Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in | RelayLot</PageTitle>
+
+<div class="login-layout">
+    <MudPaper Elevation="0" Class="login-panel">
+
+        <div class="login-icon">
+            <MudIcon Icon="@Icons.Material.Filled.Gavel" Size="Size.Large" Color="Color.Primary" />
+        </div>
+
+        <MudText Typo="Typo.h4">Welcome back</MudText>
+
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-5">
+            Sign in to your RelayLot account.
+        </MudText>
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4">
+                @_error
+            </MudAlert>
+        }
+
+        <EditForm Model="@_form" OnValidSubmit="SignInAsync" FormName="relaylot-login">
+
+            <DataAnnotationsValidator />
+
+            <MudTextField T="string" @bind-Value="_form.Email" For="@(() => _form.Email)" Label="Email address"
+                          InputType="InputType.Email" Variant="Variant.Outlined" Disabled="@_busy" Class="mb-4" />
+
+            <MudTextField T="string" @bind-Value="_form.Password" For="@(() => _form.Password)" Label="Password"
+                          InputType="InputType.Password" Variant="Variant.Outlined" Disabled="@_busy" Class="mb-4" />
+
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                       Size="Size.Large" Disabled="@_busy">
+                @(_busy ? "Signing in..." : "Sign in")
+            </MudButton>
+        </EditForm>
+
+        <MudButton Href="/" FullWidth="true" Variant="Variant.Text" Class="mt-3">
+            Browse auctions
+        </MudButton>
+    </MudPaper>
+</div>
+
+@code {
+    private readonly LoginForm _form = new();
+
+    private bool _busy;
+    private string? _error;
+
+    private async Task SignInAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var response = await Api.LoginAsync(
+                _form.Email,
+                _form.Password,
+                CancellationToken.None);
+
+            Session.SignIn(response);
+
+            Navigation.NavigateTo("/");
+        }
+        catch (RpcException exception)
+        {
+            _error = exception.StatusCode switch
+            {
+                StatusCode.Unauthenticated =>
+                    "Invalid email or password.",
+
+                StatusCode.Unavailable =>
+                    "Unable to reach the auction engine. Try again.",
+
+                _ => "Sign-in failed. Please try again."
+            };
+        }
+        finally
+        {
+            _form.Password = string.Empty;
+            _busy = false;
+        }
+    }
+
+    private sealed class LoginForm
+    {
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        [Required]
+        public string Password { get; set; } = string.Empty;
+    }
+}

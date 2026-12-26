@@ -1,0 +1,270 @@
+@page "/auctions/{AuctionId:guid}"
+
+@inherits LiveAuctionPage
+@inject AuctionApi Api
+
+<PageTitle>Auction details | RelayLot</PageTitle>
+
+<MudButton Href="/" StartIcon="@Icons.Material.Filled.ArrowBack" Color="Color.Primary" Class="mb-4">
+    Back to auctions
+</MudButton>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-4">
+        @_error
+    </MudAlert>
+}
+
+@if (_loading && _auction is null)
+{
+    <div class="loading-state">
+        <MudProgressCircular Indeterminate="true" />
+        <MudText>Loading auction...</MudText>
+    </div>
+}
+
+@if (_auction is { } auction)
+{
+    <div class="page-heading">
+        <div>
+            <MudText Typo="Typo.h3">
+                @auction.Title
+            </MudText>
+
+            <MudText Color="Color.Secondary" Class="mt-2">
+                @auction.Category · @auction.Condition
+            </MudText>
+        </div>
+
+        <MudChip T="string" Color="@(IsLive ? Color.Success : Color.Warning)">
+            @(IsLive ? "Live updates" : "Polling")
+        </MudChip>
+    </div>
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="7">
+            <MudPaper Elevation="0" Class="detail-panel">
+                <MudText Typo="Typo.h6">
+                    Equipment information
+                </MudText>
+
+                <div class="detail-equipment-icon">
+                    <MudIcon Icon="@Icons.Material.Filled.Inventory2" Color="Color.Primary" Size="Size.Large" />
+                </div>
+
+                <MudText Typo="Typo.body1" Class="mt-4">
+                    @auction.Description
+                </MudText>
+
+                <MudDivider Class="my-4" />
+
+                <dl class="details-list">
+                    <dt>Category</dt>
+                    <dd>@auction.Category</dd>
+
+                    <dt>Condition</dt>
+                    <dd>@auction.Condition</dd>
+
+                    <dt>Opens</dt>
+                    <dd>
+                        @AuctionPresentation.DateUtc(auction.StartsAt)
+                    </dd>
+
+                    <dt>Closes</dt>
+                    <dd>
+                        @AuctionPresentation.DateUtc(auction.EndsAt)
+                    </dd>
+                </dl>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="5">
+            <MudPaper Elevation="0" Class="detail-panel">
+                <MudChip T="string" Color="@AuctionPresentation.StatusColor(auction.Status)">
+                    @AuctionPresentation.StatusLabel(auction.Status)
+                </MudChip>
+
+                <MudText Typo="Typo.caption" Class="mt-4">
+                    Current price
+                </MudText>
+
+                <MudText Typo="Typo.h3" Color="Color.Primary">
+                    @AuctionPresentation.Price(auction.CurrentPriceCents)
+                </MudText>
+
+                <MudDivider Class="my-4" />
+
+                <dl class="details-list">
+                    <dt>Starting price</dt>
+                    <dd>
+                        @AuctionPresentation.Price(auction.StartingPriceCents)
+                    </dd>
+
+                    <dt>Minimum increment</dt>
+                    <dd>
+                        @AuctionPresentation.Price(auction.MinimumIncrementCents)
+                    </dd>
+
+                    @if (auction.Status == AuctionState.Open)
+                    {
+                        <dt>Minimum next bid</dt>
+                        <dd>
+                            @AuctionPresentation.Price(auction.MinimumNextBidCents)
+                        </dd>
+                    }
+                </dl>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    <MudPaper Elevation="0" Class="detail-panel mt-5">
+        <MudText Typo="Typo.h6" Class="mb-4">
+            Bid history
+        </MudText>
+
+        @if (_bids.Count == 0)
+        {
+            <MudText Color="Color.Secondary">
+                No bids have been placed.
+            </MudText>
+        }
+        else
+        {
+            <MudTable T="BidRecord" Items="@_bids" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+
+                <HeaderContent>
+                    <MudTh>Bidder</MudTh>
+                    <MudTh>Amount</MudTh>
+                    <MudTh>Placed at</MudTh>
+                </HeaderContent>
+
+                <RowTemplate>
+                    <MudTd DataLabel="Bidder">
+                        @context.BidderDisplayName
+                    </MudTd>
+
+                    <MudTd DataLabel="Amount">
+                        @AuctionPresentation.Price(context.AmountCents)
+                    </MudTd>
+
+                    <MudTd DataLabel="Placed at">
+                        @AuctionPresentation.DateUtc(context.CreatedAt)
+                    </MudTd>
+                </RowTemplate>
+
+            </MudTable>
+        }
+
+        <div class="pagination-bar">
+            <MudButton Variant="Variant.Outlined" Disabled="@(_historyOffset == 0)"
+                       OnClick="@(() => ChangeHistoryPageAsync(-1))">
+                Previous
+            </MudButton>
+
+            <MudText Typo="Typo.caption">
+                Page @(_historyOffset / HistoryPageSize + 1)
+            </MudText>
+
+            <MudButton Variant="Variant.Outlined" Disabled="@(!_hasMoreHistory)"
+                       OnClick="@(() => ChangeHistoryPageAsync(1))">
+                Next
+            </MudButton>
+        </div>
+    </MudPaper>
+}
+
+@code {
+    [Parameter]
+    public Guid AuctionId { get; set; }
+
+    private const int HistoryPageSize = 20;
+
+    private AuctionSnapshot? _auction;
+
+    private IReadOnlyList<BidRecord> _bids = [];
+
+    private int _historyOffset;
+    private bool _hasMoreHistory;
+    private bool _loading = true;
+    private string? _error;
+    private long _loadGeneration;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _auction = null;
+        _bids = [];
+        _historyOffset = 0;
+        _loading = true;
+
+        await RefreshAsync();
+    }
+
+    protected override async Task RefreshAsync()
+    {
+        var generation = ++_loadGeneration;
+
+        try
+        {
+            var auctionTask = Api.GetAsync(
+                AuctionId,
+                PageToken);
+
+            var historyTask = Api.GetHistoryAsync(
+                AuctionId,
+                _historyOffset,
+                HistoryPageSize,
+                PageToken);
+
+            await Task.WhenAll(auctionTask, historyTask);
+
+            var auction = await auctionTask;
+            var history = await historyTask;
+
+            if (IsDisposed || generation != _loadGeneration)
+            {
+                return;
+            }
+
+            _auction = auction;
+            _bids = history.Bids.ToArray();
+
+            _hasMoreHistory = history.HasMore;
+            _error = null;
+        }
+        catch (RpcException exception)
+        {
+            if (!IsDisposed && generation == _loadGeneration)
+            {
+                _error = exception.StatusCode == StatusCode.NotFound
+                    ? "This auction could not be found."
+                    : "Unable to refresh auction data. Retrying shortly.";
+
+                if (exception.StatusCode == StatusCode.NotFound)
+                {
+                    _auction = null;
+                    _bids = [];
+                }
+            }
+        }
+        catch (OperationCanceledException) when (IsDisposed)
+        {
+        }
+        finally
+        {
+            if (generation == _loadGeneration)
+            {
+                _loading = false;
+            }
+        }
+    }
+
+    private async Task ChangeHistoryPageAsync(int direction)
+    {
+        _historyOffset = Math.Max(
+            0,
+            _historyOffset + direction * HistoryPageSize);
+
+        await RefreshAsync();
+    }
+}
