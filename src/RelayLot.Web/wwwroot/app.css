@@ -28,6 +28,51 @@ body {
   text-decoration: none;
 }
 
+.auction-countdown {
+  padding: 18px;
+  margin-top: 16px;
+  border: 1px solid #d2e9e5;
+  border-radius: 10px;
+  background: #e8f4f2;
+}
+
+.auction-countdown h4 {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5px;
+}
+
+.admin-date-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 16px;
+}
+
+.admin-date-field label {
+  color: #637482;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.admin-date-input {
+  width: 100%;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #a6b4be;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #142b3b;
+  font-family: inherit;
+  font-size: 0.95rem;
+}
+
+.admin-date-input:focus {
+  outline: 2px solid #057a72;
+  outline-offset: 1px;
+}
+
 .relay-brand .mud-icon-root {
   color: #6ce5d2;
 }

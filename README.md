@@ -106,3 +106,22 @@ when live updates are unavailable.
 
 Authentication tokens are held in server-side circuit memory.
 A full browser reload requires the user to sign in again.
+
+### Application Workflows
+
+Bidders can sign in, browse auctions, inspect live bid history,
+submit bids and view auction countdowns.
+
+Administrators can create future auctions and cancel scheduled
+auctions before their starting time.
+
+The frontend retains pending bid request IDs after uncertain
+network failures. Retrying a pending bid reuses the original
+request ID and amount to avoid duplicate accepted bids.
+
+Pending requests and authentication sessions are scoped to
+the Blazor server circuit and are not persisted across full
+browser reloads.
+
+All write operations are authorized and validated by the
+auction engine.

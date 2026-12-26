@@ -1,0 +1,387 @@
+@implements IAsyncDisposable
+
+@inject AuctionApi Api
+@inject UserSession Session
+@inject PendingBidStore PendingBids
+
+<MudDivider Class="my-4" />
+
+@if (Auction.Status is AuctionState.Open
+    or AuctionState.Scheduled)
+{
+    <div class="auction-countdown">
+        <MudText Typo="Typo.caption">
+            @(Auction.Status == AuctionState.Scheduled
+                ? "Starts in"
+                : "Time remaining")
+        </MudText>
+
+        <MudText Typo="Typo.h4" Color="Color.Primary">
+            @CountdownText
+        </MudText>
+    </div>
+}
+
+@if (Auction.Status == AuctionState.Open &&
+     Auction.HasHighestBidderId &&
+     Session.CurrentUser is { } currentUser &&
+     currentUser.UserId == Auction.HighestBidderId)
+{
+    <MudAlert Severity="Severity.Success" Class="mt-4">
+        You're currently the highest bidder.
+    </MudAlert>
+}
+
+@if (Auction.Status == AuctionState.Closed)
+{
+    @if (!Auction.HasWinnerId)
+    {
+        <MudAlert Severity="Severity.Info" Class="mt-4">
+            Auction closed without a winning bid.
+        </MudAlert>
+    }
+    else if (Session.CurrentUser?.UserId == Auction.WinnerId)
+    {
+        <MudAlert Severity="Severity.Success" Class="mt-4">
+            Congratulations! You won this auction.
+        </MudAlert>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Info" Class="mt-4">
+            Auction closed. The winning bid has been recorded.
+        </MudAlert>
+    }
+}
+
+@if (Auction.Status == AuctionState.Cancelled)
+{
+    <MudAlert Severity="Severity.Warning" Class="mt-4">
+        This auction has been cancelled.
+    </MudAlert>
+}
+
+@if (_message is not null)
+{
+    <MudAlert Severity="@_severity" Class="mt-4">
+        @_message
+    </MudAlert>
+}
+
+@if (BidderId.HasValue)
+{
+    @if (Auction.Status == AuctionState.Open ||
+         Pending is not null)
+    {
+        @if (Pending is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mt-4">
+                A previous bid has an uncertain outcome.
+                Retry it using the original request ID.
+            </MudAlert>
+        }
+
+        <MudText Typo="Typo.h6" Class="mt-5">
+            Place a bid
+        </MudText>
+
+        <MudNumericField T="decimal" Value="@DisplayAmount" ValueChanged="OnAmountChanged" Label="Bid amount (USD)"
+                         Variant="Variant.Outlined" Step="0.01m" Disabled="@(_busy || Pending is not null)" Class="mt-3 mb-2" />
+
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="@(_busy || Pending is not null)"
+                   OnClick="UseMinimumBid">
+            Use minimum bid
+        </MudButton>
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" FullWidth="true" Disabled="@(!CanSubmit)"
+                   OnClick="SubmitAsync" Class="mt-2">
+
+            @(_busy
+                ? "Submitting..."
+                : Pending is not null
+                    ? "Retry previous bid"
+                    : "Place bid")
+        </MudButton>
+    }
+    else if (Auction.Status == AuctionState.Scheduled)
+    {
+        <MudText Color="Color.Secondary" Class="mt-4">
+            Bidding will become available when the auction opens.
+        </MudText>
+    }
+}
+else if (Session.CurrentUser is null)
+{
+    @if (Auction.Status is AuctionState.Open
+        or AuctionState.Scheduled)
+    {
+        <MudButton Href="/login" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-4">
+            Sign in to bid
+        </MudButton>
+    }
+}
+else
+{
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-4">
+        Administrator accounts cannot place bids.
+    </MudText>
+}
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public AuctionSnapshot Auction { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+
+    private Task? _timerTask;
+
+    private decimal _amount;
+    private bool _initialized;
+    private bool _busy;
+    private bool _disposed;
+
+    private string? _message;
+    private Severity _severity = Severity.Info;
+
+    private Guid AuctionId =>
+        Guid.Parse(Auction.AuctionId);
+
+    private Guid? BidderId =>
+        Session.CurrentUser is { Role: AccountRole.Bidder } user &&
+        Guid.TryParse(user.UserId, out var id)
+            ? id
+            : null;
+
+    private PendingBid? Pending =>
+        BidderId is Guid bidderId
+            ? PendingBids.Find(AuctionId, bidderId)
+            : null;
+
+    private decimal DisplayAmount =>
+        Pending is { } attempt
+            ? attempt.AmountCents / 100m
+            : _amount;
+
+    private bool IsOpenForBidding =>
+        Auction.Status == AuctionState.Open &&
+        Auction.EndsAt is not null &&
+        Auction.EndsAt.ToDateTimeOffset() >
+            DateTimeOffset.UtcNow;
+
+    private bool CanSubmit =>
+        !_busy &&
+        BidderId.HasValue &&
+        (Pending is not null || IsOpenForBidding);
+
+    private string CountdownText
+    {
+        get
+        {
+            var target =
+                Auction.Status == AuctionState.Scheduled
+                    ? Auction.StartsAt
+                    : Auction.EndsAt;
+
+            if (target is null)
+            {
+                return "Not available";
+            }
+
+            var remaining = target.ToDateTimeOffset() -
+                DateTimeOffset.UtcNow;
+
+            if (remaining <= TimeSpan.Zero)
+            {
+                return "Awaiting engine update";
+            }
+
+            if (remaining.TotalDays >= 1)
+            {
+                return $"{(int)remaining.TotalDays}d " +
+                    $"{remaining.Hours:D2}h " +
+                    $"{remaining.Minutes:D2}m";
+            }
+
+            return $"{(int)remaining.TotalHours:D2}:" +
+                $"{remaining.Minutes:D2}:" +
+                $"{remaining.Seconds:D2}";
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        _timerTask = TickAsync(_lifetime.Token);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!_initialized)
+        {
+            _amount = Auction.MinimumNextBidCents / 100m;
+
+            _initialized = true;
+        }
+    }
+
+    private void OnAmountChanged(decimal amount)
+    {
+        _amount = amount;
+    }
+
+    private void UseMinimumBid()
+    {
+        _amount = Auction.MinimumNextBidCents / 100m;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (!CanSubmit ||
+            BidderId is not Guid bidderId ||
+            Session.AccessToken is not { } token)
+        {
+            return;
+        }
+
+        var attempt = Pending;
+
+        if (attempt is null)
+        {
+            if (!MoneyInput.TryToCents(_amount, out var cents))
+            {
+                ShowMessage(
+                    Severity.Warning,
+                    "Enter a valid amount with no fractions of a cent.");
+
+                return;
+            }
+
+            if (cents < Auction.MinimumNextBidCents)
+            {
+                ShowMessage(
+                    Severity.Warning,
+                    "The bid is below the minimum required amount.");
+
+                return;
+            }
+
+            attempt = PendingBids.Begin(
+                AuctionId,
+                bidderId,
+                cents);
+        }
+
+        _busy = true;
+        _message = null;
+
+        try
+        {
+            var response = await Api.PlaceBidAsync(
+                attempt.AuctionId,
+                attempt.AmountCents,
+                attempt.RequestId,
+                token,
+                _lifetime.Token);
+
+            // A business response resolves the pending attempt.
+            PendingBids.Complete(attempt);
+
+            var accepted =
+                response.Outcome == BidOutcome.Accepted;
+
+            ShowMessage(
+                accepted ? Severity.Success : Severity.Warning,
+                response.Message);
+
+            if (response.Auction is not null)
+            {
+                _amount =
+                    response.Auction.MinimumNextBidCents / 100m;
+            }
+
+            if (!_disposed)
+            {
+                await OnChanged.InvokeAsync();
+            }
+        }
+        catch (RpcException exception)
+        {
+            // Preserve the request ID because the write might
+            // have committed before the connection failed.
+            ShowMessage(
+                Severity.Warning,
+                exception.StatusCode switch
+                {
+                    StatusCode.Unauthenticated =>
+                        "Session expired. Sign in again before retrying.",
+
+                    StatusCode.PermissionDenied =>
+                        "This account is not authorized to bid.",
+
+                    _ =>
+                        "Bid outcome could not be confirmed. " +
+                        "Retry the same bid rather than submitting a new one."
+                });
+        }
+        catch (OperationCanceledException) when (_disposed)
+        {
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void ShowMessage(
+        Severity severity,
+        string message)
+    {
+        _severity = severity;
+        _message = message;
+    }
+
+    private async Task TickAsync(
+        CancellationToken cancellationToken)
+    {
+        using var timer =
+            new PeriodicTimer(TimeSpan.FromSeconds(1));
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(
+                       cancellationToken))
+            {
+                if (!_disposed)
+                {
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+            when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+
+        _lifetime.Cancel();
+
+        try
+        {
+            if (_timerTask is not null)
+            {
+                await _timerTask;
+            }
+        }
+        finally
+        {
+            _lifetime.Dispose();
+        }
+    }
+}

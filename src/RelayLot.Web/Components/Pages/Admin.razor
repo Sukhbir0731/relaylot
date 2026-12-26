@@ -1,0 +1,585 @@
+@page "/admin"
+
+@using System.ComponentModel.DataAnnotations
+@using Google.Protobuf.WellKnownTypes
+
+@inherits LiveAuctionPage
+
+@inject AuctionApi Api
+@inject UserSession Session
+
+<PageTitle>Manage auctions | RelayLot</PageTitle>
+
+@if (!IsAdministrator)
+{
+    <MudAlert Severity="Severity.Warning">
+        Administrator access is required.
+    </MudAlert>
+
+    <MudButton Href="/login"
+               Variant="Variant.Filled"
+               Color="Color.Primary"
+               Class="mt-4">
+        Sign in
+    </MudButton>
+}
+else
+{
+    <div class="page-heading">
+        <div>
+            <MudText Typo="Typo.h3">
+                Manage auctions
+            </MudText>
+
+            <MudText Color="Color.Secondary" Class="mt-2">
+                Create equipment listings and manage scheduled auctions.
+            </MudText>
+        </div>
+
+        <MudChip T="string"
+                 Color="@(IsLive ? Color.Success : Color.Warning)">
+            @(IsLive ? "Live updates" : "Polling")
+        </MudChip>
+    </div>
+
+    @if (_message is not null)
+    {
+        <MudAlert Severity="@_severity" Class="mb-4">
+            @_message
+        </MudAlert>
+    }
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="5">
+            <MudPaper Elevation="0" Class="detail-panel">
+
+                <MudText Typo="Typo.h6" Class="mb-4">
+                    Create an auction
+                </MudText>
+
+                <EditForm Model="@_form"
+                          FormName="auction-create"
+                          OnValidSubmit="CreateAsync">
+
+                    <DataAnnotationsValidator />
+
+                    <MudTextField T="string"
+                                  @bind-Value="_form.Title"
+                                  For="@(() => _form.Title)"
+                                  Label="Equipment title"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-3" />
+
+                    <MudTextField T="string"
+                                  @bind-Value="_form.Description"
+                                  For="@(() => _form.Description)"
+                                  Label="Description"
+                                  Lines="3"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-3" />
+
+                    <MudTextField T="string"
+                                  @bind-Value="_form.Category"
+                                  For="@(() => _form.Category)"
+                                  Label="Category"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-3" />
+
+                    <MudTextField T="string"
+                                  @bind-Value="_form.Condition"
+                                  For="@(() => _form.Condition)"
+                                  Label="Condition"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-3" />
+
+                    <MudNumericField T="decimal"
+                                     @bind-Value="_form.StartingPrice"
+                                     Label="Starting price (USD)"
+                                     Step="0.01m"
+                                     Variant="Variant.Outlined"
+                                     Class="mb-3" />
+
+                    <MudNumericField T="decimal"
+                                     @bind-Value="_form.MinimumIncrement"
+                                     Label="Minimum increment (USD)"
+                                     Step="0.01m"
+                                     Variant="Variant.Outlined"
+                                     Class="mb-3" />
+
+                    <div class="admin-date-field">
+                        <label for="auction-start">
+                            Starts at (UTC)
+                        </label>
+
+                        <InputDate TValue="DateTime"
+                                   id="auction-start"
+                                   Type="InputDateType.DateTimeLocal"
+                                   @bind-Value="_form.StartsAtUtc"
+                                   class="admin-date-input" />
+                    </div>
+
+                    <div class="admin-date-field">
+                        <label for="auction-end">
+                            Ends at (UTC)
+                        </label>
+
+                        <InputDate TValue="DateTime"
+                                   id="auction-end"
+                                   Type="InputDateType.DateTimeLocal"
+                                   @bind-Value="_form.EndsAtUtc"
+                                   class="admin-date-input" />
+                    </div>
+
+                    <MudButton ButtonType="ButtonType.Submit"
+                               Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               FullWidth="true"
+                               Disabled="@(_busy || _creationUncertain)"
+                               Class="mt-4">
+
+                        @(_busy
+                            ? "Processing..."
+                            : "Create auction")
+
+                    </MudButton>
+                </EditForm>
+
+                @if (_creationUncertain)
+                {
+                    <MudAlert Severity="Severity.Warning"
+                              Class="mt-4">
+
+                        The previous creation result is uncertain.
+                        Check the scheduled auctions before trying again.
+
+                    </MudAlert>
+
+                    <MudButton OnClick="AcknowledgeCreation"
+                               Variant="Variant.Outlined"
+                               Class="mt-2">
+
+                        I checked the auctions
+
+                    </MudButton>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="7">
+            <MudPaper Elevation="0" Class="detail-panel">
+
+                <MudText Typo="Typo.h6" Class="mb-4">
+                    Scheduled auctions
+                </MudText>
+
+                @if (_listError is not null)
+                {
+                    <MudAlert Severity="Severity.Warning">
+                        @_listError
+                    </MudAlert>
+                }
+
+                @if (_loading && _scheduled.Count == 0)
+                {
+                    <MudProgressCircular Indeterminate="true" />
+                }
+                else if (_scheduled.Count == 0 &&
+                         _listError is null)
+                {
+                    <MudText Color="Color.Secondary">
+                        No scheduled auctions.
+                    </MudText>
+                }
+                else
+                {
+                    <MudTable T="AuctionSnapshot"
+                              Items="@_scheduled"
+                              Hover="true"
+                              Elevation="0"
+                              Breakpoint="Breakpoint.Sm">
+
+                        <HeaderContent>
+                            <MudTh>Equipment</MudTh>
+                            <MudTh>Starting price</MudTh>
+                            <MudTh>Actions</MudTh>
+                        </HeaderContent>
+
+                        <RowTemplate>
+                            <MudTd DataLabel="Equipment">
+                                <MudText Typo="Typo.body1">
+                                    @context.Title
+                                </MudText>
+
+                                <MudText Typo="Typo.caption"
+                                         Color="Color.Secondary">
+
+                                    @AuctionPresentation.DateUtc(
+                                        context.StartsAt)
+
+                                </MudText>
+                            </MudTd>
+
+                            <MudTd DataLabel="Starting price">
+                                @AuctionPresentation.Price(
+                                    context.StartingPriceCents)
+                            </MudTd>
+
+                            <MudTd DataLabel="Actions">
+                                @if (_confirmId == context.AuctionId)
+                                {
+                                    <MudButton Color="Color.Error"
+                                               Variant="Variant.Filled"
+                                               Disabled="@_busy"
+                                               OnClick="@(() =>
+                                                   CancelAsync(context.AuctionId))">
+
+                                        Confirm
+
+                                    </MudButton>
+
+                                    <MudButton Disabled="@_busy"
+                                               OnClick="ClearConfirmation">
+                                        Keep
+                                    </MudButton>
+                                }
+                                else
+                                {
+                                    <MudButton Color="Color.Error"
+                                               Variant="Variant.Outlined"
+                                               Disabled="@_busy"
+                                               OnClick="@(() =>
+                                                   ConfirmCancellation(
+                                                       context.AuctionId))">
+
+                                        Cancel
+
+                                    </MudButton>
+                                }
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+
+                <div class="pagination-bar">
+                    <MudButton Variant="Variant.Outlined"
+                               Disabled="@(_offset == 0)"
+                               OnClick="@(() => ChangePageAsync(-1))">
+                        Previous
+                    </MudButton>
+
+                    <MudText Typo="Typo.caption">
+                        Page @(_offset / PageSize + 1)
+                    </MudText>
+
+                    <MudButton Variant="Variant.Outlined"
+                               Disabled="@(!_hasMore)"
+                               OnClick="@(() => ChangePageAsync(1))">
+                        Next
+                    </MudButton>
+                </div>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private const int PageSize = 20;
+
+    private CreateForm _form = new();
+
+    private IReadOnlyList<AuctionSnapshot> _scheduled = [];
+
+    private bool _busy;
+    private bool _loading = true;
+    private bool _hasMore;
+    private bool _creationUncertain;
+
+    private int _offset;
+    private long _loadGeneration;
+
+    private string? _confirmId;
+    private string? _message;
+    private string? _listError;
+
+    private Severity _severity = Severity.Info;
+
+    private bool IsAdministrator =>
+        Session.CurrentUser?.Role ==
+            AccountRole.Administrator;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+    }
+
+    protected override async Task RefreshAsync()
+    {
+        if (!IsAdministrator)
+        {
+            return;
+        }
+
+        var generation = ++_loadGeneration;
+
+        try
+        {
+            var response = await Api.ListAsync(
+                AuctionState.Scheduled,
+                _offset,
+                PageSize,
+                PageToken);
+
+            if (IsDisposed || generation != _loadGeneration)
+            {
+                return;
+            }
+
+            _scheduled = response.Auctions.ToArray();
+            _hasMore = response.HasMore;
+            _listError = null;
+        }
+        catch (RpcException)
+        {
+            if (!IsDisposed && generation == _loadGeneration)
+            {
+                _listError =
+                    "Unable to refresh scheduled auctions.";
+            }
+        }
+        catch (OperationCanceledException) when (IsDisposed)
+        {
+        }
+        finally
+        {
+            if (generation == _loadGeneration)
+            {
+                _loading = false;
+            }
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_busy ||
+            _creationUncertain ||
+            !IsAdministrator ||
+            Session.AccessToken is not { } token)
+        {
+            return;
+        }
+
+        if (!MoneyInput.TryToCents(
+                _form.StartingPrice,
+                out var startingPrice) ||
+            !MoneyInput.TryToCents(
+                _form.MinimumIncrement,
+                out var increment))
+        {
+            ShowMessage(
+                Severity.Warning,
+                "Enter valid positive monetary amounts.");
+
+            return;
+        }
+
+        var startsAt = new DateTimeOffset(
+            DateTime.SpecifyKind(
+                _form.StartsAtUtc,
+                DateTimeKind.Utc));
+
+        var endsAt = new DateTimeOffset(
+            DateTime.SpecifyKind(
+                _form.EndsAtUtc,
+                DateTimeKind.Utc));
+
+        if (startsAt <= DateTimeOffset.UtcNow ||
+            endsAt <= startsAt)
+        {
+            ShowMessage(
+                Severity.Warning,
+                "The auction must start in the future " +
+                "and end after its starting time.");
+
+            return;
+        }
+
+        _busy = true;
+        _message = null;
+
+        try
+        {
+            var created = await Api.CreateAsync(
+                new CreateAuctionRequest
+                {
+                    Title = _form.Title.Trim(),
+                    Description = _form.Description.Trim(),
+                    Category = _form.Category.Trim(),
+                    Condition = _form.Condition.Trim(),
+                    StartingPriceCents = startingPrice,
+                    MinimumIncrementCents = increment,
+                    StartsAt = Timestamp.FromDateTimeOffset(startsAt),
+                    EndsAt = Timestamp.FromDateTimeOffset(endsAt)
+                },
+                token,
+                PageToken);
+
+            ShowMessage(
+                Severity.Success,
+                $"Auction created: {created.Title}");
+
+            _form = new CreateForm();
+
+            _offset = 0;
+
+            await RefreshAsync();
+        }
+        catch (RpcException exception)
+        {
+            switch (exception.StatusCode)
+            {
+                case StatusCode.InvalidArgument:
+                    ShowMessage(
+                        Severity.Warning,
+                        exception.Status.Detail);
+                    break;
+
+                case StatusCode.Unauthenticated:
+                case StatusCode.PermissionDenied:
+                    ShowMessage(
+                        Severity.Error,
+                        "Administrator authentication is required.");
+                    break;
+
+                default:
+                    _creationUncertain = true;
+
+                    ShowMessage(
+                        Severity.Warning,
+                        "Auction creation could not be confirmed.");
+                    break;
+            }
+        }
+        catch (OperationCanceledException) when (IsDisposed)
+        {
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void ConfirmCancellation(string auctionId)
+    {
+        _confirmId = auctionId;
+    }
+
+    private void ClearConfirmation()
+    {
+        _confirmId = null;
+    }
+
+    private async Task CancelAsync(string auctionId)
+    {
+        if (_busy ||
+            !IsAdministrator ||
+            Session.AccessToken is not { } token ||
+            !Guid.TryParse(auctionId, out var id))
+        {
+            return;
+        }
+
+        _busy = true;
+        _message = null;
+
+        try
+        {
+            var cancelled = await Api.CancelAsync(
+                id,
+                token,
+                PageToken);
+
+            ShowMessage(
+                Severity.Success,
+                $"Auction cancelled: {cancelled.Title}");
+
+            _confirmId = null;
+
+            await RefreshAsync();
+        }
+        catch (RpcException exception)
+        {
+            ShowMessage(
+                Severity.Warning,
+                exception.StatusCode switch
+                {
+                    StatusCode.FailedPrecondition =>
+                        "This auction has already started.",
+
+                    StatusCode.Unauthenticated =>
+                        "Your session has expired.",
+
+                    StatusCode.PermissionDenied =>
+                        "Administrator access is required.",
+
+                    _ =>
+                        "Cancellation could not be confirmed. " +
+                        "Refresh or retry the same cancellation."
+                });
+
+            await RefreshAsync();
+        }
+        catch (OperationCanceledException) when (IsDisposed)
+        {
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void AcknowledgeCreation()
+    {
+        _creationUncertain = false;
+    }
+
+    private async Task ChangePageAsync(int direction)
+    {
+        _offset = Math.Max(
+            0, _offset + direction * PageSize);
+
+        await RefreshAsync();
+    }
+
+    private void ShowMessage(
+        Severity severity,
+        string message)
+    {
+        _severity = severity;
+        _message = message;
+    }
+
+    private sealed class CreateForm
+    {
+        [Required]
+        public string Title { get; set; } = string.Empty;
+
+        [Required]
+        public string Description { get; set; } = string.Empty;
+
+        [Required]
+        public string Category { get; set; } = string.Empty;
+
+        [Required]
+        public string Condition { get; set; } = "Used";
+
+        public decimal StartingPrice { get; set; } = 100m;
+
+        public decimal MinimumIncrement { get; set; } = 10m;
+
+        public DateTime StartsAtUtc { get; set; } =
+            DateTime.UtcNow.AddMinutes(2);
+
+        public DateTime EndsAtUtc { get; set; } =
+            DateTime.UtcNow.AddHours(1);
+    }
+}

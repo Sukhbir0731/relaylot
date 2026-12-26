@@ -38,6 +38,7 @@ builder.Services.AddGrpcClient<
     options => options.Address = engineUri);
 
 builder.Services.AddScoped<UserSession>();
+builder.Services.AddScoped<PendingBidStore>();
 builder.Services.AddScoped<AuctionApi>();
 builder.Services.AddScoped<AuctionLiveFeed>();
 

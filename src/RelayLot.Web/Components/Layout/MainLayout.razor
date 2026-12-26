@@ -23,6 +23,12 @@
 
         @if (Session.CurrentUser is { } user)
         {
+            @if (user.Role == AccountRole.Administrator)
+            {
+                <MudButton Href="/admin" Color="Color.Inherit" Variant="Variant.Text">
+                    Manage auctions
+                </MudButton>
+            }
             <div class="session-profile">
                 <strong>@user.DisplayName</strong>
                 <small>

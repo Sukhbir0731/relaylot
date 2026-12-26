@@ -114,6 +114,7 @@
                         </dd>
                     }
                 </dl>
+                <BidPanel Auction="@auction" OnChanged="RefreshAsync" @key="auction.AuctionId" />
             </MudPaper>
         </MudItem>
     </MudGrid>
