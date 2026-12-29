@@ -109,17 +109,23 @@ jobs:
       - name: Verify Web interfaces
         run: |
           for port in 7101 7102; do
+            echo "Checking Web instance on port $port"
+
             curl \
+              --ipv4 \
               --fail \
               --silent \
               --show-error \
-              --retry 15 \
-              --retry-connrefused \
-              --retry-delay 4 \
+              --retry 20 \
+              --retry-all-errors \
+              --retry-delay 5 \
+              --connect-timeout 5 \
               --max-time 10 \
               --cacert .relaylot-demo-ca.crt \
               "https://localhost:$port/" \
               --output /dev/null
+
+            echo "Web instance $port is ready"
           done
 
       - name: Verify Engine readiness
@@ -143,7 +149,13 @@ jobs:
             --env-file .env.full \
             -f compose.full.yaml \
             ps -a
-
+      - name: Collect container logs on failure
+        if: failure()
+        run: |
+          docker compose \
+            --env-file .env.full \
+            -f compose.full.yaml \
+            logs --tail=80 web-a web-b engine-a engine-b
       - name: Clean up CI environment
         if: always()
         run: |
