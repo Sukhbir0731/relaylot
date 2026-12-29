@@ -1,0 +1,246 @@
+name: relaylot-demo
+
+x-engine-common: &engine-common
+  image: relaylot-engine:local
+  pull_policy: never
+
+  environment:
+    ASPNETCORE_ENVIRONMENT: Development
+    ASPNETCORE_URLS: https://+:8443
+
+    Kestrel__EndpointDefaults__Protocols: Http1AndHttp2
+
+    ASPNETCORE_Kestrel__Certificates__Default__Path: /https/engine.pfx
+    ASPNETCORE_Kestrel__Certificates__Default__Password: ${PFX_PASSWORD:?Run setup-demo.sh}
+
+    Database__Host: postgres
+    Database__Port: "5432"
+    Database__Name: relaylot
+    Database__Username: relaylot
+    Database__Password: ${POSTGRES_PASSWORD:?Run setup-demo.sh}
+
+    ConnectionStrings__Redis: redis:6379
+
+    Jwt__SigningKey: ${JWT_SIGNING_KEY:?Run setup-demo.sh}
+
+    DemoSeed__Password: ${DEMO_PASSWORD:?Run setup-demo.sh}
+
+  volumes:
+    - ./.local/relaylot-certs/engine.pfx:/https/engine.pfx:ro
+
+x-engine-healthcheck: &engine-healthcheck
+  test:
+    - CMD
+    - curl
+    - -fsS
+    - --max-time
+    - "5"
+    - https://localhost:8443/health/ready
+  interval: 5s
+  timeout: 6s
+  retries: 20
+  start_period: 15s
+
+x-web-environment: &web-environment
+  ASPNETCORE_ENVIRONMENT: Development
+  ASPNETCORE_URLS: https://+:8443
+
+  ASPNETCORE_Kestrel__Certificates__Default__Path: /https/web.pfx
+  ASPNETCORE_Kestrel__Certificates__Default__Password: ${PFX_PASSWORD:?Run setup-demo.sh}
+
+x-web-common: &web-common
+  image: relaylot-web:local
+  pull_policy: never
+
+  command:
+    - RelayLot.Web.dll
+
+  restart: unless-stopped
+
+  volumes:
+    - ./.local/relaylot-certs/web.pfx:/https/web.pfx:ro
+
+  healthcheck:
+    test:
+      - CMD
+      - curl
+      - -fsS
+      - --max-time
+      - "5"
+      - https://localhost:8443/
+    interval: 5s
+    timeout: 6s
+    retries: 15
+    start_period: 15s
+
+services:
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: relaylot
+      POSTGRES_USER: relaylot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run setup-demo.sh}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *engine-common
+
+    command:
+      - RelayLot.Engine.dll
+      - --Database:MigrateOnly=true
+
+    restart: "no"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  seed:
+    <<: *engine-common
+
+    command:
+      - RelayLot.Engine.dll
+      - --DemoSeed:Enabled=true
+
+    restart: "no"
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  engine-a:
+    <<: *engine-common
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PROJECT: RelayLot.Engine
+
+    command:
+      - RelayLot.Engine.dll
+
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+
+    healthcheck: *engine-healthcheck
+
+  engine-b:
+    <<: *engine-common
+
+    command:
+      - RelayLot.Engine.dll
+
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+
+    healthcheck: *engine-healthcheck
+
+  web-a:
+    <<: *web-common
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PROJECT: RelayLot.Web
+
+    environment:
+      <<: *web-environment
+      Engine__Address: https://engine-a:8443
+
+    ports:
+      - "127.0.0.1:7101:8443"
+
+    depends_on:
+      engine-a:
+        condition: service_healthy
+
+  web-b:
+    <<: *web-common
+
+    environment:
+      <<: *web-environment
+      Engine__Address: https://engine-b:8443
+
+    ports:
+      - "127.0.0.1:7102:8443"
+
+    depends_on:
+      engine-b:
+        condition: service_healthy
+
+  simulator:
+    image: relaylot-simulator:local
+    pull_policy: never
+
+    profiles:
+      - simulation
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PROJECT: RelayLot.Simulator
+        RUNTIME_IMAGE: mcr.microsoft.com/dotnet/runtime:10.0
+
+    command:
+      - RelayLot.Simulator.dll
+
+    environment:
+      DOTNET_ENVIRONMENT: Development
+      Engine__Address: https://engine-b:8443
+      Simulator__Enabled: "true"
+      Simulator__BidderCount: "10"
+      Simulator__Password: ${DEMO_PASSWORD:?Run setup-demo.sh}
+
+    restart: "no"
+
+    depends_on:
+      engine-b:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

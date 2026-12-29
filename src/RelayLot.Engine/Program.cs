@@ -137,6 +137,20 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+if (app.Configuration.GetValue<bool>("Database:MigrateOnly"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+
+    var dbContext = scope.ServiceProvider
+        .GetRequiredService<AuctionDbContext>();
+
+    await dbContext.Database.MigrateAsync();
+
+    app.Logger.LogInformation("Database migrations completed.");
+
+    return;
+}
+
 if (app.Configuration.GetValue<bool>("DemoSeed:Enabled"))
 {
     if (!app.Environment.IsDevelopment())

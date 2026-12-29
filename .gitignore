@@ -483,3 +483,12 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Local full-stack demo configuration
+.env.full
+.local/
+.relaylot-demo-ca.crt
+
+# TLS private keys and certificates
+*.pfx
+*.key
