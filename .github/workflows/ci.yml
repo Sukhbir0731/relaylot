@@ -1,0 +1,156 @@
+name: RelayLot CI
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and test
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Verify Docker availability
+        run: docker info
+
+      - name: Restore and audit dependencies
+        run: >
+          dotnet restore RelayLot.sln
+          -p:NuGetAudit=true
+          -p:NuGetAuditMode=all
+          -p:NuGetAuditLevel=high
+          -warnaserror
+
+      - name: Build solution
+        run: >
+          dotnet build RelayLot.sln
+          --configuration Release
+          --no-restore
+          -warnaserror
+
+      - name: Run automated tests
+        run: >
+          dotnet test RelayLot.sln
+          --configuration Release
+          --no-build
+          --logger trx
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: "**/TestResults/*.trx"
+          if-no-files-found: ignore
+
+  container-smoke:
+    name: Container deployment smoke test
+
+    needs: build-and-test
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Generate isolated demo configuration
+        run: |
+          bash scripts/setup-demo.sh
+
+          while IFS= read -r line; do
+            echo "::add-mask::${line#*=}"
+          done < .env.full
+
+      - name: Validate deployment configuration
+        run: |
+          docker compose \
+            --env-file .env.full \
+            -f compose.full.yaml \
+            --profile simulation \
+            config --quiet
+
+      - name: Build application images
+        run: |
+          docker compose \
+            --env-file .env.full \
+            -f compose.full.yaml \
+            --profile simulation \
+            build --pull
+
+      - name: Start platform
+        run: |
+          docker compose \
+            --env-file .env.full \
+            -f compose.full.yaml \
+            up -d --no-build
+
+      - name: Verify Web interfaces
+        run: |
+          for port in 7101 7102; do
+            curl \
+              --fail \
+              --silent \
+              --show-error \
+              --retry 15 \
+              --retry-connrefused \
+              --retry-delay 4 \
+              --max-time 10 \
+              --cacert .relaylot-demo-ca.crt \
+              "https://localhost:$port/" \
+              --output /dev/null
+          done
+
+      - name: Verify Engine readiness
+        run: |
+          docker compose \
+            --env-file .env.full \
+            -f compose.full.yaml \
+            exec -T web-a \
+            curl -fsS https://engine-a:8443/health/ready
+
+          docker compose \
+            --env-file .env.full \
+            -f compose.full.yaml \
+            exec -T web-b \
+            curl -fsS https://engine-b:8443/health/ready
+
+      - name: Show container status
+        if: always()
+        run: |
+          docker compose \
+            --env-file .env.full \
+            -f compose.full.yaml \
+            ps -a
+
+      - name: Clean up CI environment
+        if: always()
+        run: |
+          if [ -f .env.full ]; then
+            docker compose \
+              --env-file .env.full \
+              -f compose.full.yaml \
+              --profile simulation \
+              down -v --remove-orphans
+          fi
