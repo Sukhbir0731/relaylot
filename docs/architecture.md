@@ -100,3 +100,107 @@ recovers missed notifications by reloading authoritative state.
 
 A transactional outbox or Redis Streams could be introduced if
 future requirements demand guaranteed event delivery.
+
+## Key Architectural Decisions
+
+### PostgreSQL as the Source of Truth
+
+Auction state and accepted bids are persisted in PostgreSQL.
+
+Redis is not used to determine the winning bid or resolve
+concurrent bid conflicts. This keeps auction correctness
+independent of notification delivery.
+
+### Transactional Bidding
+
+Bid processing uses a transaction and auction-level row
+locking to serialize conflicting operations on the same
+auction.
+
+The trade-off is that highly contested auctions can become
+write hotspots. This is acceptable for the assessment scale
+and prioritizes correctness over speculative throughput.
+
+### Redis Pub/Sub
+
+Redis allows independent engine instances to distribute
+auction update notifications.
+
+Pub/Sub is lightweight but does not provide durable event
+storage. Clients periodically refresh authoritative snapshots
+to recover from missed notifications.
+
+A transactional outbox and durable event delivery could be
+considered if stronger delivery guarantees were required.
+
+### gRPC
+
+Protocol Buffers define explicit service contracts shared
+by the Engine, Web, and Simulator applications.
+
+This supports typed communication without manually
+maintaining duplicate request and response models.
+
+### Blazor Interactive Server
+
+Server-side interactivity simplifies gRPC communication
+and allows the Web application to retain authentication
+state per user circuit.
+
+The trade-off is that active user circuits consume server
+resources and require additional coordination if the Web
+layer is horizontally scaled behind a load balancer.
+
+### Dedicated Database Initialization
+
+Migrations and demo initialization run in short-lived
+containers before either backend instance begins serving
+requests.
+
+The engine containers reuse the same application image
+and database schema.
+
+### Local Container Security
+
+Application containers run as non-root users.
+
+gRPC communication and browser access use TLS. Backend,
+PostgreSQL, and Redis ports are kept on the Compose
+network instead of being published externally.
+
+Local credentials and certificates are generated during
+setup rather than committed to the repository.
+
+The local deployment is not a substitute for production
+secret management, network access controls, certificate
+rotation, and operational monitoring.
+
+## Bid Processing Sequence
+
+```mermaid
+sequenceDiagram
+    participant U as Bidder
+    participant W as Web
+    participant E as Engine
+    participant P as PostgreSQL
+    participant R as Redis
+    participant O as Other Clients
+
+    U->>W: Submit bid
+    W->>E: PlaceBid with JWT and request ID
+    E->>P: Begin transaction and lock auction
+    E->>P: Check request and validate bid
+
+    alt Valid new bid
+        E->>P: Persist bid and update auction
+        E->>P: Commit transaction
+        E->>R: Publish auction version
+        R-->>O: Auction update notification
+        O->>E: Refresh auction snapshot
+        E-->>W: Accepted
+    else Previously accepted request
+        E-->>W: Return existing accepted result
+    else Invalid bid
+        E-->>W: Return rejection
+    end
+```
